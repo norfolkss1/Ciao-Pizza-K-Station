@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The app uses PIN accounts inside Firestore (no Firebase Auth), so access is limited to the app's own collections.
+    // Anyone holding the site link can read/write these — keep the link inside the team, and see README "Hardening".
+    match /{col}/{doc=**} {
+      allow read, write: if col in ['ks_config','ks_board','ks_history','ks_recipes','ks_tasks','ks_hygiene','ks_photos'];
+    }
+  }
+}

@@ -1,0 +1,42 @@
+# Ciao Pizza K-Station
+
+Kitchen hub for Ciao Pizza — one app, three tabs (+ Admin):
+
+| Tab | What it does |
+|---|---|
+| **Order Board** | Live prep board built from the *Ciao Pizza Daily Prep List* (Shared Preps, Starters, Fresh Pasta, Sourdough Pizza, Dessert, Kids). Set a **par** per dish, tick off components, add notes, auto-shows which **shared preps** the active dishes need, prep sheet / print, park items, close the day to History. Synced live between phones. |
+| **Use Records** | Recipe book for every menu item and shared prep: yield, storage, allergens, scalable ingredients, method, chef's notes, Draft/Confirmed status. Head Chef can edit, confirm and add photos later. No costing. |
+| **Hygiene** | Daily walk-through (Opening / Mid-service / Closing), fridge & freezer temperature log, ✓ / ⚠ per check. ⚠ opens an issue with **photo**, creates a **task** for Engineering / Stewarding / Kitchen. Tasks tab tracks pending work, start/done (with after-photo). Log tab = history. |
+| **Admin** | Accounts & PINs, close day, CSV exports, purge old records. |
+
+## Default logins (change them in Admin → Accounts)
+Head Chef (admin) `2222` · Kitchen Team `1111` · Stewarding `3333` · Engineering `4444`
+
+## Go live — GitHub Pages (website) + Firebase (database only)
+This is a **new, separate Firebase project** — nothing from the previous restaurant is reused.
+
+**A. Firebase (database)**
+1. Firebase console → **Create a project** (e.g. `ciao-pizza-k-station`; Analytics and Gemini off).
+2. **Build → Firestore Database → Create database** → production mode, region near Dubai.
+3. **Project settings → Your apps → Web (</>)** → register (no Hosting) → copy the config into `js/firebase-config.js`.
+4. **Firestore → Rules tab** → paste the contents of `firestore.rules` → **Publish**.
+   (Or with the CLI: put your project id in `.firebaserc`, then `firebase deploy --only firestore`.)
+
+**B. GitHub (website)**
+1. Create a GitHub repo, push this folder to `main`:
+   ```
+   git init && git add . && git commit -m "Ciao Pizza K-Station"
+   git branch -M main && git remote add origin https://github.com/YOU/ciao-pizza-k-station.git && git push -u origin main
+   ```
+2. Repo → **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. Open the **Actions** tab — "Deploy to GitHub Pages" runs on every push. Site: `https://YOU.github.io/ciao-pizza-k-station/`.
+4. Open it on each phone → *Add to Home Screen*.
+
+Until the config in step A3 is filled in, the app runs in **local demo mode** (data stays on that device).
+Note: GitHub Pages on a *private* repo needs a paid GitHub plan; on a free account use a public repo (the Firebase keys in a web app are not secret, but see Hardening).
+
+## Notes
+- **Photos** (hygiene issues, task completion, recipes) are compressed in the phone and stored in Firestore (`ks_photos`), so no paid Storage bucket is needed. Recipe photos: open a recipe as Head Chef → *Add photo*.
+- **Recipes are DRAFTS** written from the prep list and menu names; quantities need the Head Chef's confirmation (*Mark confirmed*). Edit freely in-app, or in `js/data-recipes.js`.
+- Prep list items live in `js/data-board.js`; hygiene checks and temperature units in `js/data-hygiene.js`.
+- **Hardening**: in Google Cloud → APIs & Services → Credentials you can restrict the web API key to your `https://YOU.github.io/*` address. PINs live in Firestore and rules are open to the app's collections, so treat the link as internal. For stronger control enable Firebase Authentication (anonymous) and change the rules to `request.auth != null`.
