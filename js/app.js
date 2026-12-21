@@ -1,5 +1,6 @@
 import { SECTIONS, DISHES } from './data-board.js';
 import { RECIPES, ALLERGENS, REC_CATS } from './data-recipes.js';
+import { ORDER_CATS, ORDER_ITEMS } from './data-orders.js';
 import { ROUNDS, CHECKS, DEEP_CLEAN, TEMP_UNITS, AREAS, DEPTS } from './data-hygiene.js';
 import * as db from './store.js';
 import { FIREBASE_CONFIG } from './firebase-config.js';
@@ -30,13 +31,13 @@ const DEFAULT_USERS = [
   { id: 'u3', name: 'Stewarding', role: 'steward', pin: '3333' },
   { id: 'u4', name: 'Engineering', role: 'engineer', pin: '4444' }
 ];
-const TABS = [['board', '📋', 'Order Board'], ['rec', '📖', 'Use Records'], ['hyg', '🧼', 'Hygiene']];
+const TABS = [['order', '🛒', 'Order Board'], ['prep', '📋', 'Prep List'], ['rec', '📖', 'Use Records'], ['hyg', '🧼', 'Hygiene']];
 const SESSION_MS = 14 * 3600 * 1000;
 const greet = () => { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 
 /* ───────── state ───────── */
 const S = {
-  user: null, who: localStorage.getItem('ks-name') || '', users: [], usersLoaded: false, err: '', live: false, tab: 'board', mode: 'local',
+  user: null, who: localStorage.getItem('ks-name') || '', users: [], usersLoaded: false, err: '', live: false, tab: 'order', mode: 'local', cfg: null, ord: {}, ohist: [], oq: '', ocat: 'all', oexp: {},
   pend: null, pin: '', shake: false,
   board: {}, hist: [], recOv: {}, tasks: [], hl: [], exp: {},
   bq: '', bsec: 'all', rq: '', rcat: 'All', scale: 1,
@@ -107,7 +108,7 @@ A.askok = () => { const v = ($('#ask-in').value || '').trim(); if (!v) return; c
 /* ───────── auth + boot ───────── */
 const readSession = () => { try { const s = JSON.parse(localStorage.getItem('ks-session')); return s && Date.now() - s.t < SESSION_MS ? s : null; } catch (e) { return null; } };
 function login(u, name) {
-  S.user = u; S.who = name; S.pend = null; S.pin = ''; S.tab = 'board';
+  S.user = u; S.who = name; S.pend = null; S.pin = ''; S.tab = 'order';
   localStorage.setItem('ks-name', name); localStorage.setItem('ks-session', JSON.stringify({ id: u.id, name, t: Date.now() }));
   startListeners(); render();
 }
@@ -150,6 +151,12 @@ function startListeners() {
   db.watchCol('ks_recipes', a => { S.recOv = Object.fromEntries(a.map(r => [r.id, r])); render(); }, er('recipes'));
   db.watchCol('ks_tasks', a => { S.tasks = a; render(); }, er('tasks'));
   db.watchCol('ks_hygiene', a => { S.hl = a.sort((x, y) => y.id.localeCompare(x.id)); render(); }, er('hygiene'), { limit: 45 });
+  db.watchDoc('ks_orders', 'current', d => { S.ord = d || {}; render(); }, er('orders'));
+  db.watchCol('ks_orders_hist', a => { S.ohist = a.sort((x, y) => y.id.localeCompare(x.id)); render(); }, er('order history'), { limit: 30 });
+  db.watchDoc('ks_config', 'checklists', d => { S.cfg = d; render(); }, er('checklists'));
+  db.getDocData('ks_orders', 'current').then(d => {
+    if (!d) db.setDocData('ks_orders', 'current', { qty: {}, notes: {}, meta: {}, del: {}, custom: { items: {} } }).catch(fail);
+  }).catch(fail);
   db.getDocData('ks_board', 'current').then(d => {
     if (!d) db.setDocData('ks_board', 'current', { par: {}, done: {}, notes: {}, meta: {}, hold: {}, del: {}, custom: { dishes: {}, comps: {} } }).catch(fail);
   }).catch(fail);
@@ -205,7 +212,7 @@ function dishCard(d, dem) {
     if (need) body += `<div class="meta">Needed by: ${esc([...new Set(need)].join(', '))}</div>`;
     if (par) body += `<input class="note" id="nt-${d.id}" data-i="note" data-id="${d.id}" placeholder="Note for the team (optional)" value="${esc(note)}">`;
     body += `<div class="addc"><input id="ac-${d.id}" placeholder="Add item to this dish" data-enter="#acb-${d.id}" autocomplete="off"><button class="btn sm" id="acb-${d.id}" data-a="addc" data-id="${d.id}">＋</button></div>`;
-    body += `<div class="row wrap" style="gap:12px;margin-top:4px">${d.rid ? `<button class="lk" data-a="rview" data-id="${d.rid}">📖 Recipe</button>` : ''}${isAdmin() && par ? `<button class="lk" data-a="hold" data-id="${d.id}">⏸ Park</button>` : ''}${isAdmin() ? `<button class="lk" style="color:var(--bad)" data-a="deld" data-id="${d.id}">🗑 Delete dish</button>` : ''}</div>`;
+    body += `<div class="row wrap" style="gap:12px;margin-top:4px">${d.rid ? `<button class="lk" data-a="rview" data-id="${d.rid}">📖 Recipe</button>` : ''}${par ? `<button class="lk" data-a="hold" data-id="${d.id}">⏸ Park</button>` : ''}${isAdmin() ? `<button class="lk" style="color:var(--bad)" data-a="deld" data-id="${d.id}">🗑 Delete dish</button>` : ''}</div>`;
   }
   return `<div class="dish ${par ? 'act' : ''} ${fin ? 'fin' : ''}">
     <div class="dh" data-a="exp" data-id="${d.id}"><div class="grow"><div class="dn">${esc(d.n)}</div>${need ? `<span class="need">needed ×${need.length}</span>` : ''}${fin ? ' <span class="bd conf">ready</span>' : ''}</div>
@@ -254,8 +261,9 @@ A.adddish = t => {
   ask('Add a dish to ' + SECTIONS.find(s => s.id === sec).name, 'Dish name', n => { const id = 'x' + Date.now().toString(36); wb({ ['custom.dishes.' + id]: { n, sec }, ['custom.comps.' + id + '.done']: { n: 'Done' } }); S.exp[id] = true; });
 };
 A.deld = t => { if (!isAdmin() || !confirm('Delete this dish from the board for everyone?')) return; const id = t.dataset.id; wb({ ['del.' + id]: true, ['par.' + id]: DEL, ['meta.' + id]: DEL }); };
-A.delc = t => { if (!isAdmin()) return; wb({ ['del.' + t.dataset.id + '__' + t.dataset.c]: true, ['done.' + t.dataset.id + '__' + t.dataset.c]: DEL }); };
+A.delc = t => { if (!isAdmin() || !confirm('Remove this item from the dish?')) return; wb({ ['del.' + t.dataset.id + '__' + t.dataset.c]: true, ['done.' + t.dataset.id + '__' + t.dataset.c]: DEL }); };
 A.hold = t => {
+  if (!confirm('Park this dish? It leaves today’s prep list and can be restored from the prep sheet.')) return;
   const id = t.dataset.id, m = (bdoc().meta || {})[id] || {};
   wb({ ['hold.' + id]: { par: parOf(id), by: m.by || S.who, at: m.at || Date.now(), heldBy: S.who, heldAt: Date.now() }, ['par.' + id]: DEL, ['meta.' + id]: DEL });
 };
@@ -279,12 +287,12 @@ MV.sum = m => {
   }
   if (!act.length && !shared.length) h += '<div class="empty">Nothing on the board yet.<br>Set pars with + / − on the Order Board.</div>';
   const held = Object.entries(bdoc().hold || {}).map(([id, v]) => ({ id, d: dishById(id), v })).filter(x => x.d);
-  if (held.length) h += `<div class="hold"><div class="nm">⏸ Parked (${held.length})</div>${held.map(x => `<div class="card row" style="margin:6px 0"><div class="grow"><div class="nm">${esc(x.d.n)}</div><div class="mut">par ${x.v.par} · parked by ${esc(x.v.heldBy || '')}</div></div>${isAdmin() ? `<button class="btn s sm" data-a="unhold" data-id="${x.id}">Restore</button>` : ''}</div>`).join('')}</div>`;
+  if (held.length) h += `<div class="hold"><div class="nm">⏸ Parked — not being prepped today (${held.length})</div>${held.map(x => `<div class="card row" style="margin:6px 0"><div class="grow"><div class="nm">${esc(x.d.n)}</div><div class="mut">par ${x.v.par} · parked by ${esc(x.v.heldBy || '')}</div></div><button class="btn s sm" data-a="unhold" data-id="${x.id}">Restore</button></div>`).join('')}</div>`;
   return h + `<div class="row no-print" style="margin-top:12px"><button class="btn s w" data-a="print">🖨 Print</button></div>`;
 };
 function sumRow(d, dem) {
   const par = parOf(d.id), cs = compsOf(d), note = (bdoc().notes || {})[d.id], need = dem[d.id];
-  return `<div class="card"><div class="row"><div class="grow"><div class="nm">${esc(d.n)}</div>${need ? `<div class="mut">needed by ${esc([...new Set(need)].join(', '))}</div>` : ''}</div><span class="bd s">par ${par}</span></div>${note ? `<div class="mut" style="color:var(--bad);font-style:italic">💬 ${esc(note)}</div>` : ''}
+  return `<div class="card"><div class="row"><div class="grow"><div class="nm">${esc(d.n)}</div>${need ? `<div class="mut">needed by ${esc([...new Set(need)].join(', '))}</div>` : ''}</div><span class="bd s">par ${par}</span><button class="btn s sm no-print" data-a="hold" data-id="${d.id}">⏸ Park</button></div>${note ? `<div class="mut" style="color:var(--bad);font-style:italic">💬 ${esc(note)}</div>` : ''}
   ${cs.map(c => { const on = isDone(d.id, c.id); return `<div class="cm ${on ? 'dn2' : ''}"><button class="tick ${on ? 'on' : ''}" data-a="tick" data-id="${d.id}" data-c="${c.id}">${on ? '✓' : ''}</button><div class="grow"><span class="cn">${esc(c.n)}</span> ${c.s ? '<span class="bd s">S</span>' : ''}${c.t ? `<span class="bd t">${c.t}</span>` : ''}</div></div>`; }).join('')}</div>`;
 }
 A.sum = () => showMV({ t: 'sum', f: 'all', wide: true });
@@ -402,10 +410,16 @@ A.rsave = t => {
 };
 
 /* ═══════════════════════════════ HYGIENE ═══════════════════════════════ */
-const ITEM = {};
-for (const r of Object.keys(CHECKS)) CHECKS[r].forEach(a => a.items.forEach(([id, txt]) => { ITEM[id] = { id, round: r, area: a.area, txt: txt === '__DEEP__' ? DEEP_CLEAN[new Date().getDay()] : txt }; }));
+let ITEM = {}, TOTAL_CHECKS = 0;
+const defaultChecks = () => { const o = {}; for (const r of Object.keys(CHECKS)) o[r] = CHECKS[r].map(a => ({ area: a.area, items: a.items.map(([id, t]) => ({ id, t })) })); return o; };
+const getChecks = () => (S.cfg && S.cfg.rounds) ? S.cfg.rounds : defaultChecks();
+function rebuildItems() {
+  ITEM = {}; const c = getChecks();
+  for (const r of Object.keys(c)) (c[r] || []).forEach(a => (a.items || []).forEach(i => { ITEM[i.id] = { id: i.id, round: r, area: a.area, txt: i.t === '__DEEP__' ? DEEP_CLEAN[new Date().getDay()] : i.t }; }));
+  TOTAL_CHECKS = Object.keys(ITEM).length;
+}
+rebuildItems();
 const roundItems = r => Object.values(ITEM).filter(i => i.round === r);
-const TOTAL_CHECKS = Object.keys(ITEM).length;
 const today = () => S.hl.find(d => d.id === ymd()) || {};
 async function hw(f) {
   try { if (!S.hl.find(d => d.id === ymd())) await db.setDocData('ks_hygiene', ymd(), { date: ymd() }, true); await db.updateFields('ks_hygiene', ymd(), f); } catch (e) { fail(e); }
@@ -424,14 +438,14 @@ A.hsub = t => { S.hsub = t.dataset.id; render(); };
 
 function viewToday() {
   const d = today(), ch = d.checks || {};
-  const ans = Object.keys(ch).filter(k => ITEM[k]).length, pct = Math.round(ans / TOTAL_CHECKS * 100), iss = Object.values(ch).filter(c => c.s === 'issue').length;
+  const ans = Object.keys(ch).filter(k => ITEM[k]).length, pct = Math.round(ans / (TOTAL_CHECKS || 1) * 100), iss = Object.values(ch).filter(c => c.s === 'issue').length;
   const rs = ROUNDS.map(r => { const its = roundItems(r.id), n = its.filter(i => ch[i.id]).length; return `<span class="chip nvc ${S.round === r.id ? 'on' : ''}" data-a="round" data-id="${r.id}">${r.icon} ${r.name} · ${n}/${its.length}${(d.signoff || {})[r.id] ? ' ✔' : ''}</span>`; }).join('');
   const head = `<div class="card row"><div class="ring" style="--v:${pct}"><span>${pct}%</span></div><div class="grow"><div class="nm">${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</div><div class="mut">${ans}/${TOTAL_CHECKS} checks done · ${iss ? `<b style="color:var(--bad)">${iss} issue${iss > 1 ? 's' : ''} logged</b>` : 'no issues'}</div></div></div><div class="chips">${rs}</div>`;
   const r = ROUNDS.find(x => x.id === S.round), its = roundItems(r.id);
-  let h = head + `<div class="mut" style="margin:-4px 0 8px">${r.icon} ${r.name} — ${r.hint}</div>`;
+  let h = head + `<div class="row" style="margin:-4px 0 8px"><div class="mut grow">${r.icon} ${r.name} — ${r.hint}</div>${isAdmin() ? '<button class="btn s sm" data-a="ckedit">✏️ Edit checklists</button>' : ''}</div>`;
   if (r.id === 'open' || r.id === 'close') h += tempCard(r.id === 'open' ? 'o' : 'c', d);
-  h += CHECKS[r.id].map((a, ai) => {
-    const rows = a.items.map(([id]) => {
+  h += (getChecks()[r.id] || []).map((a, ai) => {
+    const rows = (a.items || []).map(({ id }) => {
       const it = ITEM[id], c = ch[id];
       return `<div class="chk ${c && c.s === 'issue' ? 'iss' : ''}"><div class="tx">${esc(it.txt)}${c ? `<div class="meta">${c.s === 'ok' ? '✓ OK' : '⚠ Issue logged'} · ${esc(c.by)} ${hm(c.at)}</div>` : ''}</div><div class="yn"><button class="y ${c && c.s === 'ok' ? 'on' : ''}" data-a="cok" data-id="${id}" aria-label="OK">✓</button><button class="n ${c && c.s === 'issue' ? 'on' : ''}" data-a="cbad" data-id="${id}" aria-label="Issue">⚠</button></div></div>`;
     }).join('');
@@ -445,8 +459,8 @@ function viewToday() {
 A.round = t => { S.round = t.dataset.id; render(); window.scrollTo(0, 0); };
 A.cok = t => { const id = t.dataset.id, c = (today().checks || {})[id]; hw({ ['checks.' + id]: c && c.s === 'ok' ? DEL : { s: 'ok', by: S.who, at: Date.now() } }); };
 A.aok = t => {
-  const a = CHECKS[t.dataset.r][+t.dataset.ai], ch = today().checks || {}, f = {};
-  a.items.forEach(([id]) => { if (!ch[id]) f['checks.' + id] = { s: 'ok', by: S.who, at: Date.now() }; });
+  const a = getChecks()[t.dataset.r][+t.dataset.ai], ch = today().checks || {}, f = {};
+  a.items.forEach(({ id }) => { if (!ch[id]) f['checks.' + id] = { s: 'ok', by: S.who, at: Date.now() }; });
   if (Object.keys(f).length) hw(f);
 };
 A.sign = t => {
@@ -543,7 +557,7 @@ function viewHLog() {
   if (!S.hl.length) return '<div class="empty">No walk-throughs recorded yet.</div>';
   return S.hl.filter(d => d.checks || d.temps || d.signoff).map(d => {
     const ch = d.checks || {}, n = Object.keys(ch).filter(k => ITEM[k]).length, iss = Object.values(ch).filter(c => c.s === 'issue').length, so = Object.keys(d.signoff || {}).length;
-    return `<div class="card hl" data-a="hday" data-id="${d.id}"><div class="grow"><div class="nm">${new Date(d.id + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</div><div class="mut">${n}/${TOTAL_CHECKS} checks · ${so}/3 signed off</div></div>${iss ? `<span class="bd urgent">${iss} issue${iss > 1 ? 's' : ''}</span>` : ''}<span class="bd ${n === TOTAL_CHECKS ? 'conf' : 'draft'}">${Math.round(n / TOTAL_CHECKS * 100)}%</span></div>`;
+    return `<div class="card hl" data-a="hday" data-id="${d.id}"><div class="grow"><div class="nm">${new Date(d.id + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</div><div class="mut">${n}/${TOTAL_CHECKS} checks · ${so}/3 signed off</div></div>${iss ? `<span class="bd urgent">${iss} issue${iss > 1 ? 's' : ''}</span>` : ''}<span class="bd ${n === TOTAL_CHECKS ? 'conf' : 'draft'}">${Math.round(n / (TOTAL_CHECKS || 1) * 100)}%</span></div>`;
   }).join('');
 }
 A.hday = t => showMV({ t: 'hday', id: t.dataset.id });
@@ -564,7 +578,7 @@ function viewAdmin() {
   <div class="card"><div class="row"><div class="nm grow">Accounts &amp; PINs</div><button class="btn sm" data-a="uedit" data-id="">＋ Add</button></div>
   ${S.users.map(u => `<div class="row" style="padding:8px 0;border-top:1px solid var(--line)"><div class="av" style="--ag:var(--brand);width:40px;height:40px;font-size:18px;margin:0;box-shadow:none"><span>${esc(u.name[0] || '?')}</span></div><div class="grow"><div class="nm">${esc(u.name)}</div><div class="mut">${ROLES[u.role]} · PIN ••••</div></div><button class="btn s sm" data-a="uedit" data-id="${u.id}">Edit</button></div>`).join('')}
   <div class="mut" style="margin-top:6px">Change the default PINs before sharing the link with the team.</div></div>
-  <div class="card"><div class="nm" style="margin-bottom:6px">Order board</div><div class="row wrap" style="gap:8px"><button class="btn sm" data-a="closeday">✅ Close day &amp; save</button><button class="btn s sm" data-a="restoredel">Restore deleted dishes/items (${delN})</button></div></div>
+  <div class="card"><div class="nm" style="margin-bottom:6px">Prep list &amp; order board</div><div class="row wrap" style="gap:8px"><button class="btn sm" data-a="closeday">✅ Close prep day &amp; save</button><button class="btn s sm" data-a="restoredel">Restore deleted prep items (${delN})</button><button class="btn s sm" data-a="orestore">Restore deleted order items (${Object.keys(odoc().del || {}).length})</button></div></div>
   <div class="card"><div class="nm" style="margin-bottom:6px">Recipes</div><button class="btn s sm" data-a="restorerec">Restore hidden recipes (${hidden})</button></div>
   <div class="card"><div class="nm" style="margin-bottom:6px">Reports &amp; housekeeping</div><div class="row wrap" style="gap:8px"><button class="btn s sm" data-a="csvh">⬇ Hygiene log (CSV)</button><button class="btn s sm" data-a="csvt">⬇ Tasks (CSV)</button><button class="btn s sm" data-a="purge">🧹 Purge old records</button></div><div class="mut" style="margin-top:6px">Purge removes closed days older than 30 days, completed tasks older than 60 days and hygiene logs older than 90 days.</div></div>
   <div class="card"><div class="nm">System</div><div class="mut">Mode: <b>${S.mode === 'firebase' ? 'Live — Firebase (' + esc(FIREBASE_CONFIG.projectId) + ')' : 'Local demo (this device only)'}</b></div>${S.mode === 'local' ? '<div class="row" style="margin-top:8px"><button class="btn d sm" data-a="resetlocal">Reset demo data</button></div>' : ''}</div>`;
@@ -610,12 +624,117 @@ A.purge = async () => {
   } catch (e) { fail(e); }
 };
 
+/* ═══════════════════════════════ ORDER BOARD (chillers & stores) ═══════════════════════════════ */
+const odoc = () => S.ord || {};
+const wo = f => db.updateFields('ks_orders', 'current', f).catch(fail);
+const oItems = () => {
+  const o = odoc(), cu = (o.custom && o.custom.items) || {};
+  return [...ORDER_ITEMS, ...Object.entries(cu).map(([id, v]) => ({ id, cat: v.cat, n: v.n, custom: true }))].filter(i => !(o.del && o.del[i.id]));
+};
+const oqty = id => (odoc().qty || {})[id] || 0;
+const CAT_CLS = ['c-shared', 'c-starters', 'c-pasta', 'c-pizza', 'c-dessert', 'c-kids'];
+const catCls = c => CAT_CLS[ORDER_CATS.indexOf(c) % 6];
+function orderRow(i) {
+  const q = oqty(i.id), note = (odoc().notes || {})[i.id] || '', m = (odoc().meta || {})[i.id], open = S.oexp[i.id];
+  return `<div class="dish ${q ? 'act' : ''}"><div class="dh" data-a="oexp" data-id="${i.id}"><div class="grow"><div class="dn">${esc(i.n)}</div></div>
+    <span class="step"><button data-a="opar" data-id="${i.id}" data-d="-1" aria-label="Less">−</button><b>${q}</b><button data-a="opar" data-id="${i.id}" data-d="1" aria-label="More">+</button></span></div>
+    ${q || open ? `<input class="note" id="on-${i.id}" data-i="onote" data-id="${i.id}" placeholder="Size / brand / note (optional)" value="${esc(note)}">` : ''}
+    ${q && m ? `<div class="meta">added by ${esc(m.by)} · ${hm(m.at)}</div>` : ''}
+    ${open && isAdmin() ? `<button class="lk" style="color:var(--bad)" data-a="odel" data-id="${i.id}">🗑 Delete item</button>` : ''}</div>`;
+}
+function viewOrder() {
+  const q = S.oq.trim().toLowerCase(), items = oItems(), ord = items.filter(i => oqty(i.id));
+  const cats = ORDER_CATS.filter(c => S.ocat === 'all' || S.ocat === c);
+  return `<h2>Order Board</h2><div class="mut" style="margin:-4px 0 8px">Chillers &amp; stores — set a quantity with + / − for what you need to order. Anyone can add items; only the Head Chef can delete.</div>
+  <div class="bar1"><input class="grow" id="oq" data-i="oq" placeholder="Search items…" value="${esc(S.oq)}" autocomplete="off"><button class="btn s sm" data-a="osum">🛒 Order sheet</button><button class="btn s sm" data-a="ohist">🕘 Sent orders</button></div>
+  <div class="kp"><div><b>${ord.length}</b>items to order</div><div><b>${new Set(ord.map(i => i.cat)).size}</b>categories</div><div><b>${items.length}</b>items listed</div></div>
+  <div class="chips"><span class="chip ${S.ocat === 'all' ? 'on' : ''}" data-a="ocat" data-id="all">All</span>${ORDER_CATS.map(c => `<span class="chip ${S.ocat === c ? 'on' : ''}" data-a="ocat" data-id="${esc(c)}">${esc(c)}</span>`).join('')}</div>
+  <div class="board">${cats.map(c => {
+    const list = items.filter(i => i.cat === c && (!q || i.n.toLowerCase().includes(q))), act = list.filter(i => oqty(i.id)).length;
+    return `<section class="col ${catCls(c)}"><div class="col-h"><span class="col-t">${esc(c)}</span><span class="col-n">${act} to order</span></div>${list.map(orderRow).join('') || '<div class="mut" style="padding:8px">No matches</div>'}<button class="btn s sm w" data-a="oadd" data-id="${esc(c)}" style="margin-top:4px">＋ Add item</button></section>`;
+  }).join('')}</div>`;
+}
+I.oq = t => { S.oq = t.value; render(); };
+A.ocat = t => { S.ocat = t.dataset.id; render(); };
+A.oexp = t => { S.oexp[t.dataset.id] = !S.oexp[t.dataset.id]; render(); };
+A.opar = t => {
+  const id = t.dataset.id, cur = oqty(id), nx = Math.max(0, Math.min(99, cur + (+t.dataset.d))); if (nx === cur) return;
+  wo(nx > 0 ? { ['qty.' + id]: nx, ['meta.' + id]: { by: S.who, at: Date.now() } } : { ['qty.' + id]: DEL, ['meta.' + id]: DEL, ['notes.' + id]: DEL });
+};
+const oNoteT = {};
+I.onote = t => { clearTimeout(oNoteT[t.dataset.id]); const id = t.dataset.id, v = t.value; oNoteT[id] = setTimeout(() => wo({ ['notes.' + id]: v || DEL }), 450); };
+A.oadd = t => { const cat = t.dataset.id; ask('Add item to ' + cat, 'Item name', n => wo({ ['custom.items.x' + Date.now().toString(36)]: { n, cat } })); };
+A.odel = t => { if (!isAdmin() || !confirm('Delete this item from the order list for everyone?')) return; const id = t.dataset.id; wo({ ['del.' + id]: true, ['qty.' + id]: DEL, ['meta.' + id]: DEL, ['notes.' + id]: DEL }); };
+A.orestore = () => wo({ del: {} });
+const orderLines = () => oItems().filter(i => oqty(i.id)).map(i => ({ cat: i.cat, n: i.n, q: oqty(i.id), note: (odoc().notes || {})[i.id] || '' }));
+MV.osum = () => {
+  const ls = orderLines(); let h = `<h2>Order sheet</h2><div class="mut" style="margin:-4px 0 8px">${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</div>`;
+  if (!ls.length) return h + '<div class="empty">Nothing to order yet.<br>Use + / − on the Order Board.</div>';
+  for (const c of ORDER_CATS) {
+    const r = ls.filter(l => l.cat === c); if (!r.length) continue;
+    h += `<div class="sec-h ${catCls(c)}">${esc(c)} (${r.length})</div><div class="card">${r.map(l => `<div class="cm"><div class="grow"><b>${esc(l.n)}</b>${l.note ? `<div class="mut">${esc(l.note)}</div>` : ''}</div><span class="bd s">× ${l.q}</span></div>`).join('')}</div>`;
+  }
+  return h + `<div class="row wrap no-print" style="gap:8px;margin-top:10px"><button class="btn s grow" data-a="ocopy">📋 Copy</button><button class="btn s grow" data-a="print">🖨 Print</button><button class="btn ok w" data-a="osend">✔ Mark as sent &amp; clear</button></div>`;
+};
+A.osum = () => showMV({ t: 'osum' });
+A.ocopy = async () => {
+  const ls = orderLines(); let txt = 'Ciao Pizza order — ' + new Date().toLocaleDateString([], { day: 'numeric', month: 'short' }) + '\n';
+  for (const c of ORDER_CATS) { const r = ls.filter(l => l.cat === c); if (r.length) txt += '\n' + c.toUpperCase() + '\n' + r.map(l => `• ${l.n} × ${l.q}${l.note ? ' (' + l.note + ')' : ''}`).join('\n') + '\n'; }
+  try { await navigator.clipboard.writeText(txt); toast('Order copied'); } catch (e) { prompt('Copy the order:', txt); }
+};
+A.osend = async () => {
+  const ls = orderLines(); if (!ls.length) return;
+  if (!confirm('Mark this order as sent? It is saved to “Sent orders” and the quantities are cleared.')) return;
+  const now = Date.now();
+  try {
+    await db.setDocData('ks_orders_hist', ymd(now) + '-' + pad2(new Date(now).getHours()) + pad2(new Date(now).getMinutes()), { sentAt: now, sentBy: S.who, items: ls });
+    await wo({ qty: {}, notes: {}, meta: {} }); modal(); toast('Order saved to Sent orders');
+  } catch (e) { fail(e); }
+};
+MV.ohist = () => `<h2>Sent orders</h2>${S.ohist.length ? S.ohist.map(h => `<div class="card hl" data-a="ohistd" data-id="${h.id}"><div class="grow"><div class="nm">${fdt(h.sentAt)}</div><div class="mut">${(h.items || []).length} items · sent by ${esc(h.sentBy)}</div></div></div>`).join('') : '<div class="empty">No orders sent yet.</div>'}`;
+MV.ohistd = m => {
+  const h = S.ohist.find(x => x.id === m.id); if (!h) return '<div class="empty">Not found</div>';
+  return `<button class="btn s sm" data-a="ohist">← Back</button><h2 style="margin-top:10px">${fdt(h.sentAt)}</h2><div class="mut">Sent by ${esc(h.sentBy)}</div>` +
+    ORDER_CATS.map(c => { const r = (h.items || []).filter(l => l.cat === c); return r.length ? `<div class="sec-h ${catCls(c)}">${esc(c)}</div><div class="card">${r.map(l => `<div class="cm"><div class="grow"><b>${esc(l.n)}</b>${l.note ? `<div class="mut">${esc(l.note)}</div>` : ''}</div><span class="bd s">× ${l.q}</span></div>`).join('')}</div>` : ''; }).join('');
+};
+A.ohist = () => showMV({ t: 'ohist' });
+A.ohistd = t => showMV({ t: 'ohistd', id: t.dataset.id });
+
+/* ═══════════════════════════════ CHECKLIST EDITOR (Hygiene, admin) ═══════════════════════════════ */
+const saveChecks = fn => { const c = JSON.parse(JSON.stringify(getChecks())); fn(c); return db.setDocData('ks_config', 'checklists', { rounds: c, by: S.who, at: Date.now() }).catch(fail); };
+const mv2 = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
+MV.cked = m => {
+  const c = getChecks(), areas = c[m.r] || [];
+  return `<h2>Edit checklists</h2><div class="mut" style="margin:-4px 0 8px">Changes apply to everyone straight away. Past days keep their records.</div>
+  <div class="chips">${ROUNDS.map(r => `<span class="chip nvc ${m.r === r.id ? 'on' : ''}" data-a="ckr" data-id="${r.id}">${r.icon} ${r.name}</span>`).join('')}</div>
+  ${areas.map((a, ai) => `<div class="card"><div class="row"><div class="nm grow">${esc(a.area)}</div>
+    <button class="btn s sm" data-a="ckar" data-ai="${ai}">✎</button><button class="btn s sm" data-a="ckam" data-ai="${ai}" data-d="-1">↑</button><button class="btn s sm" data-a="ckam" data-ai="${ai}" data-d="1">↓</button><button class="btn s sm" style="color:var(--bad)" data-a="ckad" data-ai="${ai}">🗑</button></div>
+    ${(a.items || []).map((it, ii) => `<div class="row" style="padding:6px 0;border-top:1px solid var(--line)"><div class="grow" style="font-size:14px">${it.t === '__DEEP__' ? '<i>Deep clean of the day (changes by weekday)</i>' : esc(it.t)}</div>
+      ${it.t === '__DEEP__' ? '' : `<button class="btn s sm" data-a="ckir" data-ai="${ai}" data-ii="${ii}">✎</button>`}<button class="btn s sm" data-a="ckim" data-ai="${ai}" data-ii="${ii}" data-d="-1">↑</button><button class="btn s sm" data-a="ckim" data-ai="${ai}" data-ii="${ii}" data-d="1">↓</button><button class="btn s sm" style="color:var(--bad)" data-a="ckid" data-ai="${ai}" data-ii="${ii}">✕</button></div>`).join('')}
+    <button class="btn s sm w" style="margin-top:8px" data-a="ckia" data-ai="${ai}">＋ Add check to this area</button></div>`).join('') || '<div class="empty">No areas in this round yet.</div>'}
+  <div class="row wrap" style="gap:8px"><button class="btn w" data-a="ckan">＋ Add area</button><button class="btn s w" data-a="ckreset">Reset all to default</button></div>`;
+};
+const reopenCk = r => showMV({ t: 'cked', r }, true);
+A.ckedit = () => showMV({ t: 'cked', r: S.round });
+A.ckr = t => showMV({ t: 'cked', r: t.dataset.id }, true);
+A.ckan = () => { const r = S.mv.r; ask('New area name', 'e.g. Bar & drinks', n => saveChecks(c => { (c[r] = c[r] || []).push({ area: n, items: [] }); }).then(() => reopenCk(r))); };
+A.ckar = t => { const r = S.mv.r, ai = +t.dataset.ai; ask('Rename area', '', n => saveChecks(c => { c[r][ai].area = n; }).then(() => reopenCk(r)), getChecks()[r][ai].area); };
+A.ckam = t => { const r = S.mv.r; saveChecks(c => mv2(c[r], +t.dataset.ai, +t.dataset.d)); };
+A.ckad = t => { const r = S.mv.r, ai = +t.dataset.ai; if (confirm('Delete this whole area and its checks?')) saveChecks(c => { c[r].splice(ai, 1); }); };
+A.ckia = t => { const r = S.mv.r, ai = +t.dataset.ai; ask('New check', 'e.g. Pizza oven door seal intact', n => saveChecks(c => { c[r][ai].items.push({ id: 'x' + uid(), t: n }); }).then(() => reopenCk(r))); };
+A.ckir = t => { const r = S.mv.r, ai = +t.dataset.ai, ii = +t.dataset.ii; ask('Edit check', '', n => saveChecks(c => { c[r][ai].items[ii].t = n; }).then(() => reopenCk(r)), getChecks()[r][ai].items[ii].t); };
+A.ckim = t => { const r = S.mv.r; saveChecks(c => mv2(c[r][+t.dataset.ai].items, +t.dataset.ii, +t.dataset.d)); };
+A.ckid = t => { const r = S.mv.r; if (confirm('Remove this check?')) saveChecks(c => { c[r][+t.dataset.ai].items.splice(+t.dataset.ii, 1); }); };
+A.ckreset = () => { if (confirm('Reset all three checklists to the original Ciao Pizza defaults? Your edits will be lost.')) db.delDocData('ks_config', 'checklists').then(() => toast('Checklists reset')).catch(fail); };
+
+
 /* ═══════════════════════════════ SHELL + WIRING ═══════════════════════════════ */
-const VIEW = { board: viewBoard, rec: viewRec, hyg: viewHyg, admin: viewAdmin };
+const VIEW = { order: viewOrder, prep: viewBoard, rec: viewRec, hyg: viewHyg, admin: viewAdmin };
 A.tab = t => { S.tab = t.dataset.id; render(); window.scrollTo(0, 0); };
 function shellHTML() {
   const u = S.user, tabs = [...TABS, ...(isAdmin() ? [['admin', '⚙️', 'Admin']] : [])];
-  if (!tabs.find(t => t[0] === S.tab)) S.tab = 'board';
+  if (!tabs.find(t => t[0] === S.tab)) S.tab = 'order';
+  rebuildItems();
   const badge = { hyg: pendingTasks().length };
   return `<header><div class="lgm"><img src="assets/logo.png" alt="Ciao Pizza"></div><div class="brand">${esc(S.who || u.name)}<small><span class="dot ${S.live ? '' : 'off'}"></span>${ROLES[u.role]} · ${S.mode === 'firebase' ? 'Live' : 'Demo'}</small></div><button class="btn s sm" data-a="theme">${isDark() ? '☀️' : '🌙'}</button><button class="btn s sm" data-a="out">Log out</button></header>
   ${S.mode === 'local' ? '<div class="demo">Demo mode — data stays on this device. Add your Firebase keys in <b>js/firebase-config.js</b> to share live between phones.</div>' : ''}

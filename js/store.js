@@ -50,15 +50,10 @@ export function watchDoc(col, id, cb, err) {
   subs.add(f); setTimeout(f, 0); return () => subs.delete(f);
 }
 export function watchCol(col, cb, err, opt = {}) {
-  if (mode === 'firebase') {
-    const q = opt.limit ? fs.query(fs.collection(db, col), fs.orderBy(fs.documentId(), 'desc'), fs.limit(opt.limit)) : fs.collection(db, col);
-    return fs.onSnapshot(q, s => cb(s.docs.map(d => ({ id: d.id, ...d.data() }))), err);
-  }
-  const f = () => {
-    let a = Object.entries(ldb()[col] || {}).map(([id, v]) => ({ id, ...clone(v) }));
-    if (opt.limit) a = a.sort((x, y) => y.id.localeCompare(x.id)).slice(0, opt.limit);
-    cb(a);
-  };
+  // sorting/limiting is done in the app (no Firestore composite index needed)
+  const fin = a => { if (opt.limit) a = a.sort((x, y) => y.id.localeCompare(x.id)).slice(0, opt.limit); return a; };
+  if (mode === 'firebase') return fs.onSnapshot(fs.collection(db, col), s => cb(fin(s.docs.map(d => ({ id: d.id, ...d.data() })))), err);
+  const f = () => cb(fin(Object.entries(ldb()[col] || {}).map(([id, v]) => ({ id, ...clone(v) }))));
   subs.add(f); setTimeout(f, 0); return () => subs.delete(f);
 }
 export async function getDocData(col, id) {
