@@ -7,11 +7,13 @@
 <meta name="apple-mobile-web-app-title" content="K-Station">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
 <title>Ciao Pizza K-Station</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=1">
+<link rel="stylesheet" href="css/style.css?v=3">
 </head><body>
 <div id="app"></div>
 <div id="modal" class="mb" hidden></div>
@@ -20,7 +22,8 @@
   <div class="zb"><span id="zt"></span><button data-a="zclose" aria-label="Close">✕</button></div>
   <div class="zs" data-a="zclose"><img id="zimg" alt=""></div>
 </div>
-<input type="file" id="file" accept="image/*" hidden>
+<input type="file" id="file" accept="image/*" tabindex="-1" aria-hidden="true">
+<input type="file" id="filecam" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('ks-theme')||'light'}catch(e){}</script>
-<script type="module" src="js/app.js?v=2"></script>
+<script type="module" src="js/app.js?v=3"></script>
 </body></html>

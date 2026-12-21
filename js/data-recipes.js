@@ -1,13 +1,13 @@
 // Ciao Pizza recipe book. Quantities are working drafts built from the prep list and menu descriptions —
 // every recipe is flagged DRAFT until the Head Chef confirms it in the app (Admin → open a recipe → "Mark confirmed").
-// Ingredient lines starting with "#" are sub-headings. Leading numbers scale with the ×-buttons.
+// Each recipe has a main ingredient list + method, and optional sub-recipes (each with its own ingredients, method and YouTube link). Leading numbers scale with the ×-buttons.
 // Allergen codes: D dairy · G gluten · E egg · F fish · Sh shellfish/molluscs · N nuts · Ce celery · P pork · V vegetarian · Vg vegan
 export const ALLERGENS = { D: 'Dairy', G: 'Gluten', E: 'Egg', F: 'Fish', Sh: 'Shellfish', N: 'Nuts', Ce: 'Celery', P: 'Pork', V: 'Vegetarian', Vg: 'Vegan' };
 export const REC_CATS = ['Shared Preps', 'Starters', 'Fresh Pasta', 'Sourdough Pizza', 'Dessert', 'Kids Menu'];
 
 const R = (id, n, cat, o) => ({ id, n, cat, draft: true, ...o });
 
-export const RECIPES = [
+const BASE = [
 /* ═══════════ SHARED PREPS ═══════════ */
 R('san-marzano-sauce', 'San Marzano pizza sauce', 'Shared Preps', {
   yield: 'about 2.5 L (≈ 35 pizzas)', store: 'Chilled ≤ 5 °C, covered, 3 days', time: 'PM shift', al: ['Vg'],
@@ -255,3 +255,67 @@ R('k-dolci', 'Kids dolci', 'Kids Menu', {
   steps: ['One complimentary dessert per child — lolly or fruit cup.', 'Fruit cups: wash, cut small (grapes halved), portion into cups, lid and chill.'],
   note: 'Cut grapes lengthways for small children.' })
 ];
+
+// Sub-recipes: elements that need their own recipe and method.
+const PATCH = {
+  'burrata': {
+    ing: ['1 Puglian burrata (125 g)', '6 marinated datterini tomatoes, halved', '3 basil leaves', '10 g pistachios, crushed', '15 ml lemon oil'],
+    steps: ['Check burrata date and temperature (≤ 5 °C). Temper for 10 minutes.', 'Place burrata in the centre of a shallow plate, spoon the marinated tomatoes and juices around, drizzle lemon oil.', 'Finish with crushed pistachios, basil and flaky salt.'],
+    subs: [
+      { n: 'Datterini marinade (batch of 20)', ing: ['120 datterini tomatoes, halved', '60 ml olive oil', '10 ml white balsamic', '3 g salt'], steps: ['Toss halved datterini with oil, balsamic and salt.', 'Rest at least 1 hour (or D-1) so they release their juices.'] },
+      { n: 'Lemon oil (batch)', ing: ['200 ml extra-virgin olive oil', 'zest of 2 lemons'], steps: ['Steep the zest in the oil for 1 hour.', 'Strain, bottle, label with date.'] }] },
+  'fritto-misto': {
+    ing: ['80 g squid tubes, cleaned, cut into rings', '3 red prawns, peeled (tails on)', '40 g lemon aioli', '1 lemon wedge', 'flaky salt, chopped parsley'],
+    steps: ['Fryer at 180 °C — check the oil is clean.', 'Pat squid and prawns very dry. Dip in batter, shake off excess.', 'Fry 90–120 seconds until pale gold. Drain on paper, season immediately with salt.', 'Serve with lemon wedge, parsley and a ramekin of lemon aioli.'],
+    subs: [{ n: 'Light batter (batch ~20 portions)', ing: ['400 g 00 flour', '200 g cornflour', '600 ml ice-cold sparkling water', '10 g salt'], steps: ['Whisk everything together just before service until barely smooth — a few lumps are fine.', 'Keep the bowl over ice and re-whisk between orders.'] }] },
+  'polpette': {
+    ing: ['3 cooked meatballs (55 g each)', '80 ml marinara', '10 g grated Parmesan', '1 basil leaf'],
+    steps: ['Simmer 3 meatballs in hot marinara for 4 minutes.', 'Plate with sauce, Parmesan and basil.'],
+    subs: [{ n: 'Meatball mix (batch of 30)', ing: ['1.2 kg minced beef', '150 g breadcrumbs soaked in 150 ml milk', '2 eggs', '100 g grated Parmesan', '2 garlic cloves, grated', '1 bunch parsley, chopped', '15 g salt', '2 g black pepper', '150 g mozzarella, 1 cm cubes (centre of each ball)'], steps: ['Combine mince, soaked breadcrumbs, eggs, Parmesan, garlic, parsley and seasoning — mix lightly.', 'Roll 55 g balls around a cube of mozzarella; seal fully.', 'Roast at 200 °C for 12 minutes to colour, core 75 °C. Cool and chill.'] }] },
+  'vitello-tonnato': {
+    ing: ['5 slices roast veal (≈ 70 g), sliced very thin', '40 g tuna cream', '1 tsp crispy capers', '10 g red onion, very thin', '10 g celery, shaved', '3 slices pickled chilli', '3 ciabatta croutons'],
+    steps: ['Slice the chilled veal paper-thin on the slicer. Fan on the plate.', 'Spoon tuna cream over, then scatter capers, onion, celery, chilli and croutons.'],
+    subs: [
+      { n: 'Roast veal (batch) — D-1', ing: ['1 kg veal topside, tied', '30 ml olive oil', 'salt and pepper'], steps: ['Season, sear on all sides.', 'Roast at 160 °C to 58 °C core temperature.', 'Rest, cool, chill overnight wrapped.'] },
+      { n: 'Tuna cream (batch ~600 g)', ing: ['200 g tuna in olive oil, drained', '300 g lemon aioli', '3 anchovy fillets', '20 g capers', '30 ml lemon juice'], steps: ['Blitz everything until perfectly smooth.', 'Taste, adjust lemon, chill. Keep 2 days.'] },
+      { n: 'Crispy capers & croutons', ing: ['30 g dry capers', '1 ciabatta, 1 cm cubes', 'oil and salt'], steps: ['Capers: fry 1–2 minutes in hot oil until open and crisp; drain.', 'Croutons: toss cubes in oil and salt, bake 180 °C for 8 minutes.'] }] },
+  'ravioli': {
+    ing: ['6 ravioli', '40 g butter', '4 sage leaves', '10 g walnut, toasted & broken', '3 smoked chestnuts, crumbled', '10 g grated Parmesan', '1 kg fresh egg pasta sheets (≈ 40 ravioli)'],
+    steps: ['Pipe 15 g filling onto each pasta square, seal with a dab of water, press out air.', 'Cook ravioli 3 minutes in barely simmering water.', 'Brown the butter with sage until nutty and golden; add a splash of pasta water.', 'Toss ravioli in the butter, plate, top with walnuts, chestnuts and Parmesan.'],
+    subs: [{ n: 'Ricotta & spinach filling (batch ≈ 40 ravioli)', ing: ['500 g ricotta, drained overnight', '300 g spinach, wilted & squeezed very dry, chopped', '60 g grated Parmesan', '1 egg yolk', 'nutmeg, salt, pepper'], steps: ['Mix all ingredients until even.', 'Check seasoning, chill, then pipe.'] }] },
+  'boscaiola-bianca': {
+    ing: ['1 dough ball (250 g)', '60 ml truffle cream', '100 g fior di latte', '50 g funghi trifolata', '1 tsp snipped chives'],
+    steps: ['Stretch ball, spread truffle cream, add fior di latte and funghi.', 'Bake; finish with chives.'],
+    subs: [{ n: 'Funghi trifolata (batch)', ing: ['500 g mushrooms, sliced', '2 garlic cloves', '1 tbsp thyme leaves', '40 ml olive oil', 'salt, pepper, parsley'], steps: ['Sauté mushrooms in very hot oil in batches until golden.', 'Add garlic, thyme and seasoning; finish with parsley. Cool.'] }] },
+  'nonnas-hawaiian': {
+    ing: ['1 dough ball (250 g)', '70 ml San Marzano sauce', '100 g fior di latte', '50 g prosciutto cotto, torn', '50 g roasted pineapple', '20 g red onion, thin', '15 ml jalapeño hot honey'],
+    steps: ['Stretch, sauce, fior di latte, ham, pineapple, onion. Bake.', 'Drizzle jalapeño hot honey on leaving the oven.'],
+    subs: [{ n: 'Roasted pineapple (batch)', ing: ['1 pineapple, 2 cm pieces', '20 g brown sugar'], steps: ['Toss with sugar, roast 200 °C for 20 minutes until caramelised.', 'Cool and store chilled.'] }] },
+  'panna-cotta': {
+    ing: ['1 portion panna cotta', '2 tbsp raspberry coulis', '30 g fresh red berries'],
+    steps: ['Unmould or serve in the glass.', 'Spoon coulis over and top with fresh berries.'],
+    subs: [
+      { n: 'Vanilla panna cotta (12 portions) — D-1', ing: ['1 L double cream', '250 ml whole milk', '120 g caster sugar', '1 vanilla pod, split', '6 gelatine sheets (halal-certified)'], steps: ['Soak gelatine in cold water. Heat cream, milk, sugar and vanilla to just below a simmer.', 'Off the heat, squeeze gelatine and melt in. Strain into moulds or glasses.', 'Set in the fridge overnight.'] },
+      { n: 'Raspberry coulis', ing: ['300 g raspberries', '60 g sugar', '10 ml lemon juice'], steps: ['Blend raspberries, sugar and lemon; strain through a fine sieve.', 'Chill and keep 3 days.'] }] },
+  'lemon-sorbet': {
+    ing: ['2 scoops lemon sorbet (≈ 90 g)', '1 basil leaf', '1 tbsp candied lemon peel'],
+    steps: ['Check sorbet stock and rotation before service.', 'Scoop into a chilled glass, top with basil and candied peel.'],
+    subs: [{ n: 'Candied lemon peel (batch)', ing: ['peel of 4 lemons, in strips', '200 g sugar', '200 ml water'], steps: ['Blanch strips 3 times in fresh water.', 'Simmer 30 minutes in the sugar syrup.', 'Drain, dry on a rack, cut thin.'] }] },
+  'k-veggie': {
+    ing: ['4 cucumber sticks', '4 carrot sticks', '4 pepper sticks', '4 baby tomatoes', '50 g creamy yoghurt dip'],
+    steps: ['Arrange sticks and tomatoes in a cup, dip alongside.'],
+    subs: [{ n: 'Creamy yoghurt dip (batch)', ing: ['300 g Greek yoghurt', '1 tsp lemon juice', 'pinch of salt', '1 tsp snipped chives'], steps: ['Mix all ingredients; chill.'] }] },
+  'k-tenders': {
+    ing: ['3 chicken tenders (≈ 25 g each)', '150 g fries', '30 g ketchup'],
+    steps: ['Fry tenders at 170 °C for 4–5 minutes until golden, core 75 °C.', 'Serve with hot fries and ketchup.'],
+    subs: [{ n: 'Crumb coating (batch)', ing: ['200 g flour', '3 eggs, beaten', '300 g breadcrumbs', 'salt, paprika'], steps: ['Flour, egg, crumb the chicken strips.', 'Chill 30 minutes before frying.'] }] },
+  'k-dolci': {
+    ing: ['1 fruity ice lolly (or a fresh fruit cup)'],
+    steps: ['One complimentary dessert per child — lolly or fruit cup.'],
+    subs: [{ n: 'Fresh fruit cup', ing: ['60 g mixed fruit: melon, grapes, strawberries'], steps: ['Wash and cut small (grapes halved lengthways).', 'Portion into cups, lid and chill. Make fresh daily.'] }] },
+  'stracciatella': {
+    ing: ['1 kg stracciatella curd (bought)', '150 ml fresh cream', '6 g salt'],
+    steps: ['Check delivery date and temperature (≤ 5 °C). Drain excess whey.', 'Fold cream and salt through the curd; keep it loose and ragged. Portion into labelled tubs.'],
+    subs: [{ n: 'Stracciatella rossa (for Mortadella & Pistachio)', ing: ['600 g stracciatella (from above)', '120 g marinara'], steps: ['Gently fold marinara through the stracciatella just before use, so it ripples rather than blends.'] }] }
+};
+export const RECIPES = BASE.map(r => PATCH[r.id] ? { ...r, ...PATCH[r.id] } : r);

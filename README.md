@@ -1,16 +1,23 @@
 # Ciao Pizza K-Station
 
-Kitchen hub for Ciao Pizza — one app, three tabs (+ Admin):
+Kitchen hub for Ciao Pizza — one app, four tabs (+ Admin):
 
 | Tab | What it does |
 |---|---|
-| **Order Board** | Live prep board built from the *Ciao Pizza Daily Prep List* (Shared Preps, Starters, Fresh Pasta, Sourdough Pizza, Dessert, Kids). Set a **par** per dish, tick off components, add notes, auto-shows which **shared preps** the active dishes need, prep sheet / print, park items, close the day to History. Synced live between phones. |
+| **Order Board** | Chillers & stores ordering list by category (vegetables, fruit, dairy, meat, fish, pasta, dry store, oils & sauces, tins, bakery, frozen, drinks). Set quantities, add notes, copy/print the order sheet, mark as sent. Everyone can add items; only admin can delete. |
+| **Prep List** | Live prep board built from the *Ciao Pizza Daily Prep List* (Shared Preps, Starters, Fresh Pasta, Sourdough Pizza, Dessert, Kids). Set a **par** per dish (Park / restore dishes from the board or the prep sheet), tick off components, add notes, auto-shows which **shared preps** the active dishes need, prep sheet / print, park items, close the day to History. Synced live between phones. |
 | **Use Records** | Recipe book for every menu item and shared prep: yield, storage, allergens, scalable ingredients, method, chef's notes, Draft/Confirmed status. Head Chef can edit, confirm and add photos later. No costing. |
-| **Hygiene** | Daily walk-through (Opening / Mid-service / Closing), fridge & freezer temperature log, ✓ / ⚠ per check. ⚠ opens an issue with **photo**, creates a **task** for Engineering / Stewarding / Kitchen. Tasks tab tracks pending work, start/done (with after-photo). Log tab = history. |
+| **Hygiene** | Daily walk-through (Head Chef can edit the checklists: add/rename/reorder/delete areas and checks) (Opening / Mid-service / Closing), fridge & freezer temperature log, ✓ / ⚠ per check. ⚠ opens an issue with **photo**, creates a **task** for Engineering / Stewarding / Kitchen. Tasks tab tracks pending work, start/done (with after-photo). Log tab = history. |
 | **Admin** | Accounts & PINs, close day, CSV exports, purge old records. |
 
-## Default logins (change them in Admin → Accounts)
-Head Chef (admin) `2222` · Kitchen Team `1111` · Stewarding `3333` · Engineering `4444`
+## Accounts
+Everyone gets their own account (Admin → Accounts); the account name is shown on everything they tick, order or log — there is no name prompt.
+| Role | Can do |
+|---|---|
+| **Admin 1** (Head Chef) `2222` | Everything. Only Admin 1 can edit/confirm recipes, approve recipe change requests, and manage all accounts & PINs. |
+| **Admin 2** `5555` | Same as Admin 1 except: cannot edit/approve recipes (can request changes), and in Admin can only add basic kitchen-team accounts (cannot see or change Admin 1). |
+| Kitchen Team `1111`, Stewarding `3333`, Engineering `4444` | Use all tabs; request recipe changes; complete tasks for their own department. |
+Change every default PIN straight after first login.
 
 ## Go live — GitHub Pages (website) + Firebase (database only)
 This is a **new, separate Firebase project** — nothing from the previous restaurant is reused.
@@ -19,7 +26,7 @@ This is a **new, separate Firebase project** — nothing from the previous resta
 1. Firebase console → **Create a project** (e.g. `ciao-pizza-k-station`; Analytics and Gemini off).
 2. **Build → Firestore Database → Create database** → production mode, region near Dubai.
 3. **Project settings → Your apps → Web (</>)** → register (no Hosting) → copy the config into `js/firebase-config.js`.
-4. **Firestore → Rules tab** → paste the contents of `firestore.rules` → **Publish**.
+4. **Firestore → Rules tab** → paste the contents of `firestore.rules` → **Publish**. *(Re-publish whenever this file changes — the latest version covers every `ks_…` collection.)*
    (Or with the CLI: put your project id in `.firebaserc`, then `firebase deploy --only firestore`.)
 
 **B. GitHub (website)**
