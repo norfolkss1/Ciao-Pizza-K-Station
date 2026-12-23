@@ -157,3 +157,5 @@ input,select,textarea,button{-webkit-appearance:none;appearance:none}select{back
 input[type=number]{-moz-appearance:textfield}
 .btn,.chip,.chk button,.tick,.step button{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 @media(hover:none){.btn:hover{filter:none}.rc:hover,.who:hover{transform:none}}
+
+.chip.add{border-style:dashed;color:var(--nv)}.etabs{margin-top:4px}.el-body{margin-top:2px}

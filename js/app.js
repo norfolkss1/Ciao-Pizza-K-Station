@@ -38,7 +38,7 @@ const greet = () => { const h = new Date().getHours(); return h < 5 ? 'Good nigh
 
 /* ───────── state ───────── */
 const S = {
-  user: null, who: '', users: [], usersLoaded: false, err: '', live: false, tab: 'order', mode: 'local', rreq: [], cd: {}, tmore: 100, cfg: null, ord: {}, ohist: [], oq: '', ocat: 'all', oexp: {},
+  user: null, who: '', users: [], usersLoaded: false, err: '', live: false, tab: 'order', mode: 'local', rreq: [], cd: {}, tmore: 100, rtab: 0, cfg: null, ord: {}, ohist: [], oq: '', ocat: 'all', oexp: {},
   pend: null, pin: '', shake: false,
   board: {}, hist: [], recOv: {}, tasks: [], hl: [], exp: {},
   bq: '', bsec: 'all', rq: '', rcat: 'All', scale: 1,
@@ -367,7 +367,7 @@ function scaleLine(s, k) {
   const v = parseFloat(m[1]) * k; let rest = m[3];
   const u = rest.match(/^(g|ml)\b(.*)$/);
   if (u && v >= 1000) return fmtN(v / 1000) + ' ' + (u[1] === 'g' ? 'kg' : 'L') + u[2];
-  rest = rest.replace(/\((\d+(?:\.\d+)?)\s?(g|ml|kg|L)\b/g, (x, a, b) => '(' + fmtN(parseFloat(a) * k) + ' ' + b);
+  rest = rest.replace(/\((XL: )?(\d+(?:\.\d+)?)\s?(g|ml|kg|L)\b/g, (x, p, a, b) => '(' + (p || '') + fmtN(parseFloat(a) * k) + ' ' + b);
   return fmtN(v) + m[2] + rest;
 }
 const ytId = u => { const m = String(u || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([\w-]{11})/); return m ? m[1] : ''; };
@@ -392,35 +392,41 @@ function viewRec() {
   <div class="bar1">${sbox('rq', 'rq', 'Search recipes or ingredients…')}${isOwner() ? '<button class="btn sm" data-a="rnew">＋ New recipe</button>' : ''}</div>
   <div class="chips">${['All', ...REC_CATS].map(c => `<span class="chip ${S.rcat === c ? 'on' : ''}" data-a="rcat" data-id="${esc(c)}">${esc(c)}</span>`).join('')}</div>
   <div class="mut" style="margin:-4px 0 8px">${list.length} recipe${list.length === 1 ? '' : 's'} · ${nDraft} draft${nDraft === 1 ? '' : 's'} awaiting confirmation</div>
-  ${list.length ? `<div class="rg">${list.map(r => `<div class="card rc" data-a="ropen" data-id="${esc(r.id)}"><div class="th">${r.photo ? `<img src="${r.photo.thumb}" alt="">` : REC_EMO[r.cat] || '🍽️'}</div><div class="grow"><div class="nm">${esc(r.n)}</div><div class="mut">${esc(r.cat)}${(r.subs || []).length ? ` · ${r.subs.length} sub-recipe${r.subs.length > 1 ? 's' : ''}` : ''}</div><div style="margin-top:3px">${alTags(r.al)}${r.draft ? '<span class="bd draft">Draft</span>' : '<span class="bd conf">Confirmed</span>'}</div></div></div>`).join('')}</div>` : '<div class="empty">No recipes match.</div>'}
+  ${list.length ? `<div class="rg">${list.map(r => `<div class="card rc" data-a="ropen" data-id="${esc(r.id)}"><div class="th">${r.photo ? `<img src="${r.photo.thumb}" alt="">` : r.imgt ? `<img src="${r.imgt}" alt="" loading="lazy">` : REC_EMO[r.cat] || '🍽️'}</div><div class="grow"><div class="nm">${esc(r.n)}</div><div class="mut">${esc(r.cat)}${(r.subs || []).length ? ` · ${r.subs.length} sub-recipe${r.subs.length > 1 ? 's' : ''}` : ''}</div><div style="margin-top:3px">${alTags(r.al)}${r.draft ? '<span class="bd draft">Draft</span>' : '<span class="bd conf">Confirmed</span>'}</div></div></div>`).join('')}</div>` : '<div class="empty">No recipes match.</div>'}
   <div class="legend">${Object.entries(ALLERGENS).map(([k, v]) => `(${k}) ${v}`).join(' · ')}<br>Recipes marked <b>Draft</b> still need kitchen confirmation by the Head Chef. Spotted something wrong? Open the recipe and tap <b>Request change</b>.</div>`;
 }
 I.rq = t => { S.rq = t.value; render(); };
 A.rcat = t => { S.rcat = t.dataset.id; render(); };
-function openRecipe(id) { S.scale = 1; showMV({ t: 'rec', id }); }
+function openRecipe(id) { S.scale = 1; S.rtab = 0; showMV({ t: 'rec', id }); }
 A.ropen = t => openRecipe(t.dataset.id);
 A.scl = t => { S.scale = +t.dataset.k; showMV(S.mv, true); };
+const elsOf = r => [{ main: true, n: r.cat === 'Shared Preps' ? 'Recipe' : 'Main', ing: r.ing, steps: r.steps, video: r.video, yield: r.yield, store: r.store, note: r.note, draft: false }, ...(r.subs || []).map((x, i) => ({ ...x, i }))];
+const tabLabel = e => e.n.length > 24 ? e.n.slice(0, 23) + '…' : e.n;
 MV.rec = m => {
   const r = recById(m.id); if (!r) return '<div class="empty">Recipe not found</div>';
-  const k = S.scale, reqs = S.rreq.filter(x => x.rid === r.id && x.status === 'pending');
-  const mine = reqs.filter(x => x.by === S.who).length;
-  const subs = (r.subs || []).map(s => `<div class="card sub-card"><div class="nm" style="margin-bottom:6px">🧪 Sub-recipe · ${esc(s.n)}</div>
-    <div class="mut" style="font-weight:700">Ingredients</div>${ingTable(s.ing, k)}<div class="mut" style="font-weight:700;margin-top:8px">Method</div>${stepsHTML(s.steps)}${videoHTML(s.video)}</div>`).join('');
-  return `<div class="ph">${r.photo ? `<img src="${r.photo.thumb}" data-a="photo" data-pid="${r.photo.id}" data-title="${esc(r.n)}" alt="">` : `<div>📷 No photo yet${isOwner() ? '<br>Use “Add photo” below' : ''}</div>`}</div>
+  const k = S.scale, els = elsOf(r), tab = Math.min(S.rtab, els.length - 1), el = els[tab];
+  const reqs = S.rreq.filter(x => x.rid === r.id && x.status === 'pending'), mine = reqs.filter(x => x.by === S.who).length;
+  const img = r.photo ? `<img src="${r.photo.thumb}" data-a="photo" data-pid="${r.photo.id}" data-title="${esc(r.n)}" alt="">` : r.img ? `<img src="${r.img}" data-a="photo" data-pid="" data-title="${esc(r.n)}" alt="${esc(r.n)}">` : '';
+  const kv = [['Yield', el.yield], ['Storage', el.store]].filter(x => x[1]);
+  return `<div class="ph">${img || `<div>📷 No photo yet${isOwner() ? '<br>Use “Camera / Gallery” below' : ''}</div>`}</div>
   <h2 style="margin-top:0">${esc(r.n)}</h2>
-  <div style="margin-bottom:6px">${alTags(r.al)}<span class="bd s">${esc(r.cat)}</span> ${r.draft ? '<span class="bd draft">Draft — to be confirmed</span>' : `<span class="bd conf">Confirmed${r.confirmedBy ? ' by ' + esc(r.confirmedBy) : ''}</span>`}</div>
-  <div class="card"><table class="tb"><tr><td class="q">Yield</td><td>${esc(r.yield || '—')}</td></tr><tr><td class="q">Storage</td><td>${esc(r.store || '—')}</td></tr></table></div>
+  <div style="margin-bottom:6px">${alTags(r.al)}<span class="bd s">${esc(r.cat)}</span> ${r.draft ? '<span class="bd draft">Draft — to be confirmed</span>' : `<span class="bd conf">Confirmed${r.src ? ' · ' + esc(r.src) : r.confirmedBy ? ' by ' + esc(r.confirmedBy) : ''}</span>`}</div>
   <span class="lbl">Scale quantities</span><div class="sc">${[[.5, '½×'], [1, '1×'], [2, '2×'], [3, '3×'], [4, '4×']].map(([v, l]) => `<button class="${k === v ? 'on' : ''}" data-a="scl" data-k="${v}">${l}</button>`).join('')}</div>
-  ${(r.ing || []).length ? `<div class="card"><div class="nm" style="margin-bottom:4px">Ingredients</div>${ingTable(r.ing, k)}</div>` : ''}
-  ${(r.steps || []).length || r.video ? `<div class="card"><div class="nm" style="margin-bottom:4px">Method</div>${stepsHTML(r.steps)}${videoHTML(r.video)}</div>` : ''}
-  ${subs ? `<div class="nm" style="margin:10px 2px 6px">Sub-recipes</div>${subs}` : ''}
-  ${r.note ? `<div class="card"><div class="nm">Chef’s notes</div><div>${esc(r.note)}</div></div>` : ''}
-  ${isOwner() && reqs.length ? `<div class="card" style="border-left:5px solid var(--warn)"><div class="nm">Change requests (${reqs.length})</div>${reqs.map(reqRow).join('')}</div>` : ''}
+  <div class="chips etabs">${els.map((e, i) => `<span class="chip ${i === tab ? 'on' : ''}" data-a="etab" data-i="${i}">${i ? '🧪 ' : '🍽 '}${esc(tabLabel(e))}${e.draft ? ' ·draft' : ''}</span>`).join('')}${isOwner() ? '<span class="chip add" data-a="eadd">＋ Add element</span>' : ''}</div>
+  <div class="el-body">
+  ${!el.main ? `<div class="nm" style="margin:0 2px 6px">${esc(el.n)} ${el.draft ? '<span class="bd draft">Draft — not in Use Record</span>' : ''}</div>` : ''}
+  ${kv.length ? `<div class="card"><table class="tb">${kv.map(([a, b]) => `<tr><td class="q">${a}</td><td>${esc(b)}</td></tr>`).join('')}</table></div>` : ''}
+  <div class="card"><div class="nm" style="margin-bottom:4px">Ingredients</div>${(el.ing || []).length ? ingTable(el.ing, k) : '<div class="mut">None yet</div>'}</div>
+  <div class="card"><div class="nm" style="margin-bottom:4px">Method</div>${(el.steps || []).length ? stepsHTML(el.steps) : '<div class="mut">No method yet</div>'}${videoHTML(el.video)}</div>
+  ${el.note ? `<div class="card"><div class="nm">Notes</div><div>${esc(el.note)}</div></div>` : ''}
+  ${isOwner() ? `<button class="btn s sm" data-a="${el.main ? 'redit' : 'sedit'}" data-id="${esc(r.id)}" data-i="${el.i ?? ''}">✏️ Edit ${el.main ? 'main recipe' : 'this element'}</button>` : ''}</div>
+  ${isOwner() && reqs.length ? `<div class="card" style="border-left:5px solid var(--warn);margin-top:10px"><div class="nm">Change requests (${reqs.length})</div>${reqs.map(reqRow).join('')}</div>` : ''}
   ${!isOwner() && mine ? `<div class="mut">You have ${mine} change request${mine > 1 ? 's' : ''} waiting for Admin 1 approval.</div>` : ''}
-  <div class="row wrap no-print" style="gap:8px;margin-top:6px"><button class="btn s sm" data-a="print">🖨 Print</button>
-  ${isOwner() ? `<button class="btn s sm" data-a="rphoto" data-id="${esc(r.id)}" data-m="cam">📷 Camera</button><button class="btn s sm" data-a="rphoto" data-id="${esc(r.id)}" data-m="gal">🖼 Gallery</button><button class="btn s sm" data-a="redit" data-id="${esc(r.id)}">✏️ Edit</button><button class="btn ${r.draft ? 'ok' : 's'} sm" data-a="rconf" data-id="${esc(r.id)}">${r.draft ? '✔ Mark confirmed' : 'Back to draft'}</button><button class="btn d sm" data-a="rhide" data-id="${esc(r.id)}">Hide</button>` : `<button class="btn sm" data-a="rreq" data-id="${esc(r.id)}">✏️ Request change</button>`}</div>`;
+  <div class="row wrap no-print" style="gap:8px;margin-top:10px"><button class="btn s sm" data-a="print">🖨 Print</button>
+  ${isOwner() ? `<button class="btn s sm" data-a="rphoto" data-id="${esc(r.id)}" data-m="cam">📷 Camera</button><button class="btn s sm" data-a="rphoto" data-id="${esc(r.id)}" data-m="gal">🖼 Gallery</button><button class="btn ${r.draft ? 'ok' : 's'} sm" data-a="rconf" data-id="${esc(r.id)}">${r.draft ? '✔ Mark confirmed' : 'Back to draft'}</button><button class="btn d sm" data-a="rhide" data-id="${esc(r.id)}">Hide</button>` : `<button class="btn sm" data-a="rreq" data-id="${esc(r.id)}" data-el="${esc(el.n)}">✏️ Request change</button>`}</div>`;
 };
-const reqRow = x => `<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="mut">${esc(x.by)} · ${fdt(x.at)}${x.rn ? ' · ' + esc(x.rn) : ''}</div><div style="margin:3px 0">${esc(x.text)}</div><div class="row wrap" style="gap:8px"><button class="btn ok sm" data-a="rqok" data-id="${x.id}">✔ Approve &amp; edit</button><button class="btn s sm" data-a="rqno" data-id="${x.id}">✕ Reject</button></div></div>`;
+A.etab = t => { S.rtab = +t.dataset.i; showMV(S.mv, true); };
+const reqRow = x => `<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="mut">${esc(x.by)} · ${fdt(x.at)}${x.rn ? ' · ' + esc(x.rn) : ''}${x.el ? ' › ' + esc(x.el) : ''}</div><div style="margin:3px 0">${esc(x.text)}</div><div class="row wrap" style="gap:8px"><button class="btn ok sm" data-a="rqok" data-id="${x.id}">✔ Approve &amp; edit</button><button class="btn s sm" data-a="rqno" data-id="${x.id}">✕ Reject</button></div></div>`;
 A.rphoto = t => pickFile(async f => {
   try { toast('Uploading photo…'); const p = await uploadPhoto(await makePhoto(f)); await db.setDocData('ks_recipes', t.dataset.id, { photo: p }, true); toast('Photo saved'); } catch (e) { fail(e); }
 }, t.dataset.m === 'cam');
@@ -428,50 +434,70 @@ A.rconf = t => { if (!isOwner()) return; const r = recById(t.dataset.id); db.set
 A.rhide = t => { if (isOwner() && confirm('Hide this recipe from the book? (Admin → Restore hidden recipes brings it back)')) db.setDocData('ks_recipes', t.dataset.id, { hidden: true }, true).then(() => modal()).catch(fail); };
 
 /* change requests (kitchen team → Admin 1) */
-A.rreq = t => showMV({ t: 'rreq', id: t.dataset.id, form: true });
-MV.rreq = m => { const r = recById(m.id); return `<h2>Request a recipe change</h2><div class="mut" style="margin:-4px 0 6px">${esc(r ? r.n : '')} — Admin 1 will review and approve or reject.</div><span class="lbl">What should change, and why?</span><textarea id="rq-t" placeholder="e.g. Pecorino should be 50 g, and add 30 s to the cooking time"></textarea><div class="row" style="margin-top:12px"><button class="btn s w" data-a="mx">Cancel</button><button class="btn w" data-a="rreqsave" data-id="${esc(m.id)}">Send request</button></div>`; };
+A.rreq = t => showMV({ t: 'rreq', id: t.dataset.id, el: t.dataset.el || '', form: true });
+MV.rreq = m => { const r = recById(m.id); return `<h2>Request a recipe change</h2><div class="mut" style="margin:-4px 0 6px">${esc(r ? r.n : '')}${m.el ? ' › ' + esc(m.el) : ''} — Admin 1 will review and approve or reject.</div><span class="lbl">What should change, and why?</span><textarea id="rq-t" placeholder="e.g. Pecorino should be 50 g, and add 30 s to the cooking time"></textarea><div class="row" style="margin-top:12px"><button class="btn s w" data-a="mx">Cancel</button><button class="btn w" data-a="rreqsave" data-id="${esc(m.id)}">Send request</button></div>`; };
 A.rreqsave = t => {
   const text = $('#rq-t').value.trim(); if (!text) { toast('Describe the change first'); return; }
   const r = recById(t.dataset.id);
-  db.addDocData('ks_recipe_requests', { rid: t.dataset.id, rn: r ? r.n : '', text, by: S.who, role: S.user.role, at: Date.now(), status: 'pending' }).then(() => { modal(); toast('Request sent to Admin 1'); }).catch(fail);
+  db.addDocData('ks_recipe_requests', { rid: t.dataset.id, rn: r ? r.n : '', el: (S.mv && S.mv.el) || '', text, by: S.who, role: S.user.role, at: Date.now(), status: 'pending' }).then(() => { modal(); toast('Request sent to Admin 1'); }).catch(fail);
 };
 A.rqok = t => { if (!isOwner()) return; const x = S.rreq.find(y => y.id === t.dataset.id); db.updateFields('ks_recipe_requests', t.dataset.id, { status: 'approved', by2: S.who, at2: Date.now() }).then(() => { if (x && recById(x.rid)) showMV({ t: 'redit', id: x.rid, form: true }); }).catch(fail); };
 A.rqno = t => { if (isOwner() && confirm('Reject this request?')) db.updateFields('ks_recipe_requests', t.dataset.id, { status: 'rejected', by2: S.who, at2: Date.now() }).catch(fail); };
 
-/* editor (Admin 1 only) */
-const subBlock = (s = {}) => `<div class="card re-sub"><div class="row"><input class="sn" placeholder="Sub-recipe name" value="${esc(s.n || '')}"><button class="btn s sm" data-a="resubdel" aria-label="Remove sub-recipe">🗑</button></div>
-  <span class="lbl">Ingredients (one per line)</span><textarea class="sg" style="min-height:90px">${esc((s.ing || []).join('\n'))}</textarea>
-  <span class="lbl">Method (one step per line)</span><textarea class="ss" style="min-height:90px">${esc((s.steps || []).join('\n'))}</textarea>
-  <span class="lbl">YouTube link (optional)</span><input class="sv" inputmode="url" placeholder="https://youtu.be/…" value="${esc(s.video || '')}"></div>`;
+/* editors (Admin 1 only) — the main recipe and every sub-recipe use the same format */
+const fieldsHTML = (o, p) => `<span class="lbl">Name</span><input id="${p}-n" value="${esc(o.n || '')}">
+  <div class="row"><div class="grow"><span class="lbl">Yield</span><input id="${p}-y" value="${esc(o.yield || '')}"></div><div class="grow"><span class="lbl">Storage / shelf life</span><input id="${p}-s" value="${esc(o.store || '')}"></div></div>
+  <span class="lbl">Ingredients — one per line (quantity first, e.g. “230 g pizza dough”)</span><textarea id="${p}-ing" style="min-height:130px">${esc((o.ing || []).join('\n'))}</textarea>
+  <span class="lbl">Method — one step per line</span><textarea id="${p}-st" style="min-height:130px">${esc((o.steps || []).join('\n'))}</textarea>
+  <span class="lbl">YouTube link for the method (optional)</span><input id="${p}-v" inputmode="url" placeholder="https://youtu.be/…" value="${esc(o.video || '')}">
+  <span class="lbl">Notes</span><textarea id="${p}-nt">${esc(o.note || '')}</textarea>`;
+const lines = v => v.split('\n').map(x => x.trim()).filter(Boolean);
+const readFields = p => ({ n: $('#' + p + '-n').value.trim(), yield: $('#' + p + '-y').value.trim(), store: $('#' + p + '-s').value.trim(), ing: lines($('#' + p + '-ing').value), steps: lines($('#' + p + '-st').value), video: $('#' + p + '-v').value.trim(), note: $('#' + p + '-nt').value.trim() });
 A.rnew = () => { if (isOwner()) showMV({ t: 'redit', id: null, form: true }); };
 A.redit = t => { if (isOwner()) showMV({ t: 'redit', id: t.dataset.id, form: true }); };
 MV.redit = m => {
-  const r = m.id ? recById(m.id) : { n: '', cat: REC_CATS[0], yield: '', store: '', al: [], ing: [], steps: [], note: '', subs: [], video: '' };
-  return `<h2>${m.id ? 'Edit recipe' : 'New recipe'}</h2>
-  <span class="lbl">Name</span><input id="re-n" value="${esc(r.n)}">
+  const r = m.id ? recById(m.id) : { n: '', cat: REC_CATS[0], yield: '', store: '', al: [], ing: [], steps: [], note: '', video: '' };
+  return `<h2>${m.id ? 'Edit main recipe' : 'New recipe'}</h2>
+  ${fieldsHTML(r, 're')}
   <span class="lbl">Category</span><select id="re-cat">${REC_CATS.map(c => `<option ${r.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-  <div class="row"><div class="grow"><span class="lbl">Yield</span><input id="re-y" value="${esc(r.yield)}"></div><div class="grow"><span class="lbl">Storage / shelf life</span><input id="re-s" value="${esc(r.store)}"></div></div>
   <span class="lbl">Allergens</span><div class="chips" style="flex-wrap:wrap;overflow:visible">${Object.entries(ALLERGENS).map(([k, v]) => `<span class="chip alc ${(r.al || []).includes(k) ? 'on' : ''}" data-a="altog" data-k="${k}">${k} · ${v}</span>`).join('')}</div>
-  <span class="lbl">Ingredients — one per line</span><textarea id="re-ing" style="min-height:130px">${esc((r.ing || []).join('\n'))}</textarea>
-  <span class="lbl">Method — one step per line</span><textarea id="re-st" style="min-height:130px">${esc((r.steps || []).join('\n'))}</textarea>
-  <span class="lbl">YouTube link for the method (optional)</span><input id="re-v" inputmode="url" placeholder="https://youtu.be/…" value="${esc(r.video || '')}">
-  <div class="nm" style="margin:14px 0 4px">Sub-recipes</div><div class="mut">Elements that need their own recipe and method (sauces, doughs, garnishes…)</div>
-  <div id="re-subs">${(r.subs || []).map(subBlock).join('')}</div><button class="btn s sm w" data-a="resubadd" style="margin-top:6px">＋ Add sub-recipe</button>
-  <span class="lbl">Chef’s notes</span><textarea id="re-nt">${esc(r.note || '')}</textarea>
+  ${m.id ? '<div class="mut" style="margin-top:8px">Sub-recipes are edited from their own tab on the recipe page.</div>' : ''}
   <div class="row" style="margin-top:12px"><button class="btn s w" data-a="mx">Cancel</button><button class="btn w" data-a="rsave" data-id="${esc(m.id || '')}">Save recipe</button></div>`;
 };
 A.altog = t => t.classList.toggle('on');
-A.resubadd = () => { const c = $('#re-subs'); c.insertAdjacentHTML('beforeend', subBlock()); const n = c.lastElementChild.querySelector('.sn'); n && n.focus(); };
-A.resubdel = t => { if (confirm('Remove this sub-recipe?')) t.closest('.re-sub').remove(); };
 A.rsave = t => {
   if (!isOwner()) return;
-  const n = $('#re-n').value.trim(); if (!n) { toast('Give the recipe a name'); return; }
-  const lines = v => v.split('\n').map(x => x.trim()).filter(Boolean);
-  const subs = [...document.querySelectorAll('#re-subs .re-sub')].map(b => ({ n: b.querySelector('.sn').value.trim(), ing: lines(b.querySelector('.sg').value), steps: lines(b.querySelector('.ss').value), video: b.querySelector('.sv').value.trim() })).filter(s => s.n || s.ing.length || s.steps.length).map(s => ({ ...s, n: s.n || 'Sub-recipe' }));
+  const f = readFields('re'); if (!f.n) { toast('Give the recipe a name'); return; }
   const id = t.dataset.id || 'r-' + uid();
-  const data = { n, cat: $('#re-cat').value, yield: $('#re-y').value.trim(), store: $('#re-s').value.trim(), al: [...document.querySelectorAll('.alc.on')].map(e => e.dataset.k), ing: lines($('#re-ing').value), steps: lines($('#re-st').value), video: $('#re-v').value.trim(), subs, note: $('#re-nt').value.trim() };
+  const data = { ...f, cat: $('#re-cat').value, al: [...document.querySelectorAll('.alc.on')].map(e => e.dataset.k) };
   if (!t.dataset.id) data.draft = true;
-  db.setDocData('ks_recipes', id, data, true).then(() => { toast('Recipe saved'); showMV({ t: 'rec', id }); }).catch(fail);
+  db.setDocData('ks_recipes', id, data, true).then(() => { toast('Recipe saved'); S.rtab = 0; showMV({ t: 'rec', id }); }).catch(fail);
+};
+/* sub-recipe (element) tabs */
+A.eadd = () => {
+  const id = S.mv.id, r = recById(id); if (!isOwner() || !r) return;
+  ask('New element for ' + r.n, 'e.g. Basil oil, Sauce, Garnish', n => {
+    const subs = [...(r.subs || []), { n, yield: '', store: '', ing: [], steps: [], video: '', note: '', draft: true }];
+    db.setDocData('ks_recipes', id, { subs }, true).then(() => { S.rtab = subs.length; showMV({ t: 'sedit', id, i: subs.length - 1, form: true }); }).catch(fail);
+  });
+};
+A.sedit = t => { if (isOwner()) showMV({ t: 'sedit', id: t.dataset.id, i: +t.dataset.i, form: true }); };
+MV.sedit = m => {
+  const r = recById(m.id), o = (r && r.subs && r.subs[m.i]) || {};
+  return `<h2>Edit element</h2><div class="mut" style="margin:-4px 0 6px">${esc(r ? r.n : '')} › ${esc(o.n || '')}</div>${fieldsHTML(o, 'se')}
+  <span class="lbl">Status</span><div class="chips"><span class="chip alc2 ${o.draft ? 'on' : ''}" data-a="altog">Draft — tick when confirmed against the real recipe</span></div>
+  <div class="row" style="margin-top:12px"><button class="btn d w" data-a="sdel" data-id="${esc(m.id)}" data-i="${m.i}">Delete</button><button class="btn s w" data-a="mx">Cancel</button><button class="btn w" data-a="ssave" data-id="${esc(m.id)}" data-i="${m.i}">Save</button></div>`;
+};
+A.ssave = t => {
+  if (!isOwner()) return;
+  const r = recById(t.dataset.id), i = +t.dataset.i, f = readFields('se'); if (!f.n) { toast('Give the element a name'); return; }
+  const subs = [...(r.subs || [])]; subs[i] = { ...f, draft: !!document.querySelector('.alc2.on') };
+  db.setDocData('ks_recipes', t.dataset.id, { subs }, true).then(() => { toast('Saved'); S.rtab = i + 1; showMV({ t: 'rec', id: t.dataset.id }); }).catch(fail);
+};
+A.sdel = t => {
+  if (!isOwner() || !confirm('Delete this element and its method?')) return;
+  const r = recById(t.dataset.id), subs = (r.subs || []).filter((_, i) => i !== +t.dataset.i);
+  db.setDocData('ks_recipes', t.dataset.id, { subs }, true).then(() => { S.rtab = 0; showMV({ t: 'rec', id: t.dataset.id }); }).catch(fail);
 };
 
 /* ═══════════════════════════════ HYGIENE ═══════════════════════════════ */
@@ -823,17 +849,19 @@ function shellHTML() {
   ${VIEW[S.tab]()}
   <nav>${tabs.map(t => `<button class="${S.tab === t[0] ? 'on' : ''}" data-a="tab" data-id="${t[0]}"><b>${t[1]}</b>${t[2]}${badge[t[0]] ? `<i>${badge[t[0]]}</i>` : ''}</button>`).join('')}</nav>`;
 }
-let lastSig = '';
+const scrollY = {}, scrollX = {};
+let lastKey = '';
+const keyOf = () => S.user ? (S.tab === 'hyg' ? 'hyg:' + S.hsub : S.tab) : 'login';
 function render() {
   const f = document.activeElement, fid = f && f.id, ss = f && f.selectionStart, se = f && f.selectionEnd;
-  const app = $('#app'), sig = (S.user ? S.tab + ':' + S.hsub : 'login') + ':' + S.bsec + ':' + S.ocat + ':' + S.rcat + ':' + S.round;
-  const same = sig === lastSig; lastSig = sig;
-  const sy = window.scrollY, sl = same ? [...app.querySelectorAll('.board,.chips')].map(e => e.scrollLeft) : [];
-  app.style.minHeight = app.offsetHeight + 'px';           // stop the page collapsing (and jumping to the top) while we redraw
+  const app = $('#app'), key = keyOf(), same = key === lastKey;
+  // remember where we were on the screen we are leaving (vertical + sideways scroll of boards/chip rows)
+  if (lastKey) { scrollY[lastKey] = window.scrollY; scrollX[lastKey] = [...app.querySelectorAll('.board,.chips')].map(e => e.scrollLeft); }
+  if (same) app.style.minHeight = app.offsetHeight + 'px';   // stop the page collapsing (and jumping up) while we redraw
   document.body.classList.toggle('lp-on', !S.user);
   app.innerHTML = S.user ? shellHTML() : loginHTML();
-  if (same) app.querySelectorAll('.board,.chips').forEach((e, i) => { if (sl[i]) e.scrollLeft = sl[i]; });
-  window.scrollTo(0, same ? sy : 0); app.style.minHeight = '';
+  (scrollX[key] || []).forEach((x, i) => { const e = app.querySelectorAll('.board,.chips')[i]; if (e && x) e.scrollLeft = x; });
+  window.scrollTo(0, scrollY[key] || 0); app.style.minHeight = ''; lastKey = key;
   const e = fid && $('#app #' + fid); if (e) { try { e.focus({ preventScroll: true }); e.setSelectionRange(ss, se); } catch (x) { /* number inputs */ } }
   if (S.mv && !S.mv.form) showMV(S.mv, true);
 }

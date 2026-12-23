@@ -1,8 +1,9 @@
+import { DECK } from './data-deck.js';
 // Ciao Pizza recipe book. Quantities are working drafts built from the prep list and menu descriptions —
 // every recipe is flagged DRAFT until the Head Chef confirms it in the app (Admin → open a recipe → "Mark confirmed").
 // Each recipe has a main ingredient list + method, and optional sub-recipes (each with its own ingredients, method and YouTube link). Leading numbers scale with the ×-buttons.
-// Allergen codes: D dairy · G gluten · E egg · F fish · Sh shellfish/molluscs · N nuts · Ce celery · P pork · V vegetarian · Vg vegan
-export const ALLERGENS = { D: 'Dairy', G: 'Gluten', E: 'Egg', F: 'Fish', Sh: 'Shellfish', N: 'Nuts', Ce: 'Celery', P: 'Pork', V: 'Vegetarian', Vg: 'Vegan' };
+// Allergen codes follow the Use Record matrix (14 allergens + yeast) plus P pork, V vegetarian, Vg vegan.
+export const ALLERGENS = { G: 'Gluten', D: 'Milk / dairy', E: 'Egg', F: 'Fish', Sh: 'Crustacean', Mo: 'Molluscs', N: 'Tree nut', Pn: 'Peanut', Se: 'Sesame', Soy: 'Soy', Ce: 'Celery', Mu: 'Mustard', Su: 'Sulphites', Lu: 'Lupin', Y: 'Yeast', P: 'Pork', V: 'Vegetarian', Vg: 'Vegan' };
 export const REC_CATS = ['Shared Preps', 'Starters', 'Fresh Pasta', 'Sourdough Pizza', 'Dessert', 'Kids Menu'];
 
 const R = (id, n, cat, o) => ({ id, n, cat, draft: true, ...o });
@@ -316,6 +317,10 @@ const PATCH = {
   'stracciatella': {
     ing: ['1 kg stracciatella curd (bought)', '150 ml fresh cream', '6 g salt'],
     steps: ['Check delivery date and temperature (≤ 5 °C). Drain excess whey.', 'Fold cream and salt through the curd; keep it loose and ragged. Portion into labelled tubs.'],
-    subs: [{ n: 'Stracciatella rossa (for Mortadella & Pistachio)', ing: ['600 g stracciatella (from above)', '120 g marinara'], steps: ['Gently fold marinara through the stracciatella just before use, so it ripples rather than blends.'] }] }
+    subs: [] },
+  'parmesan': { n: 'Grana Padano, grated', ing: ['1 kg Grana Padano wedge'], note: 'Grana Padano is used across the Use Record (garlic bread, ravioli, pappardelle, pizzas).' }
 };
-export const RECIPES = BASE.map(r => PATCH[r.id] ? { ...r, ...PATCH[r.id] } : r);
+const PATCHED = BASE.map(r => PATCH[r.id] ? { ...r, ...PATCH[r.id] } : r);
+// The Use Record deck is the source of truth: its recipes replace the drafts with the same id and add the new ones.
+const DMAP = Object.fromEntries(DECK.map(r => [r.id, r]));
+export const RECIPES = [...PATCHED.map(r => DMAP[r.id] || r), ...DECK.filter(r => !PATCHED.some(b => b.id === r.id))];
